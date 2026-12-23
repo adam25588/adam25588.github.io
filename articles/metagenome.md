@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "updatedAt": "2026-12-23T08:42:11.867Z",
+  "updatedAt": "2026-12-23T08:43:37.128Z",
   "profile": {
     "name": "王钰",
     "avatar": "YW",
@@ -92,9 +92,14 @@
         "HPC"
       ],
       "likes": 42,
-      "views": 326,
+      "views": 327,
       "summary": "系统梳理鸟枪法宏基因组（Shotgun Metagenomics）在 HPC 集群上的高通量上游质控、去宿主、物种定量与代谢通路功能注释流水线。",
       "revisions": [
+        {
+          "timestamp": "2026/12/23 16:43:35",
+          "title": "宏基因组上游分析全流程实战：fastp、KneadData、MetaPhlAn 与 HUMAnN 4",
+          "content": "## 1. 流水线架构概览\n\n在鸟枪法宏基因组测序（Shotgun Metagenomics）分析中，原始双端读段（Paired-end Reads）需要依次经过**接头裁剪与低质量过滤**、**宿主基因组比对去除**、**物种丰度定量**以及**基因家族与代谢通路注释**四个核心阶段。\n\n> **工程建议**：在 Slurm 集群上运行多样本分析时，建议将临时中间文件写入节点本地 `/scratch` NVMe 磁盘，并在任务结束时统一同步回共享存储，可降低 60% 以上的 I/O 阻塞。\n\n## 2. 自动化批处理脚本\n\n以下脚本串联了 `fastp`、`KneadData`、`MetaPhlAn 4` 与 `HUMAnN 4`，支持断点续跑与多线程调度：\n\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n\nSAMPLE=$1\nTHREADS=16\nHOST_DB=\"/db/kneaddata/hg38_bowtie2\"\nCHOCOPHLAN=\"/db/humann4/chocophlan\"\nUNIREF=\"/db/humann4/uniref90\"\n\nmkdir -p results/{01_qc,02_dehost,03_tax,04_func}\n\n# Step 1: fastp 质控与接头切除\nfastp -i raw/${SAMPLE}_1.fq.gz -I raw/${SAMPLE}_2.fq.gz \\\n      -o results/01_qc/${SAMPLE}_1.clean.fq.gz \\\n      -O results/01_qc/${SAMPLE}_2.clean.fq.gz \\\n      -w ${THREADS} --detect_adapter_for_pe --length_required 50 \\\n      -h results/01_qc/${SAMPLE}_fastp.html\n\n# Step 2: KneadData 去除宿主污染\nkneaddata --input1 results/01_qc/${SAMPLE}_1.clean.fq.gz \\\n          --input2 results/01_qc/${SAMPLE}_2.clean.fq.gz \\\n          --reference-db ${HOST_DB} \\\n          --output results/02_dehost/${SAMPLE} \\\n          --threads ${THREADS} --bypass-trf\n\n# 合并去宿主后的双端序列用于下游定量\ncat results/02_dehost/${SAMPLE}/*_paired_*.fastq > results/02_dehost/${SAMPLE}.merged.fq\n\n# Step 3: MetaPhlAn 4 物种组成分析\nmetaphlan results/02_dehost/${SAMPLE}.merged.fq \\\n          --input_type fastq --nproc ${THREADS} \\\n          -o results/03_tax/${SAMPLE}_profile.tsv\n\n# Step 4: HUMAnN 4 功能与代谢通路注释\nhumann --input results/02_dehost/${SAMPLE}.merged.fq \\\n       --output results/04_func/${SAMPLE} \\\n       --taxonomic-profile results/03_tax/${SAMPLE}_profile.tsv \\\n       --nucleotide-database ${CHOCOPHLAN} \\\n       --protein-database ${UNIREF} \\\n       --threads ${THREADS}\n```\n\n## 3. 下游标准化要点\n\n| 分析维度 | 原始输出单位 | 推荐标准化方式 | 适用下游统计 |\n| :--- | :--- | :--- | :--- |\n| MetaPhlAn 4 | Relative Abundance (%) | CLR 中心对数比变换 | PERMANOVA / MaAsLin 2 |\n| HUMAnN 4 Gene Families | RPK | `humann_renorm_table --units cpm` | 差异通路富集 |"
+        },
         {
           "timestamp": "2026/12/23 16:33:27",
           "title": "宏基因组上游分析全流程实战：fastp、KneadData、MetaPhlAn 与 HUMAnN 4",
